@@ -349,7 +349,7 @@ function programsView(){
     <button id="new-program" class="primary full">+ Créer mon programme</button>`;
 }
 
-// V4 — sondage du vendredi et rappel personnel de créatine.
+// V4 — sondage du vendredi et calendrier personnel de créatine.
 
 let fridayPoll=null, fridayVotes=[];
 const pollTimes=['18:00','18:30','19:00','19:30'];
@@ -362,6 +362,68 @@ function reminderSettings(){
   } catch {
     return {enabled:false,time:'20:00'};
   }
+}
+
+// Calendrier de créatine : jours cochés (AAAA-MM-JJ) gardés sur cet appareil.
+let creatineMonth=''; // Mois affiché (AAAA-MM) ; vide = mois en cours.
+
+function creatineCalendar(){
+  const now=today();
+  const month=creatineMonth||now.slice(0,7);
+  const [y,m]=month.split('-').map(Number);
+  const offset=(new Date(y,m-1,1).getDay()+6)%7; // Semaine commençant le lundi.
+  const count=new Date(y,m,0).getDate();
+  const taken=state.creatine.filter(d=>d.startsWith(month)).length;
+  const title=new Date(y,m-1,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+
+  return `<div class="flex">
+      <button class="outline" data-creatine-month="-1" aria-label="Mois précédent">‹</button>
+      <strong>${title}</strong>
+      <button class="outline" data-creatine-month="1" aria-label="Mois suivant"
+        ${month>=now.slice(0,7)?'disabled':''}>›</button>
+    </div>
+    <div class="calendar">
+      ${['L','M','M','J','V','S','D'].map(d=>`<small aria-hidden="true">${d}</small>`).join('')}
+      ${Array.from({length:count},(_,i)=>{
+        const date=`${month}-${String(i+1).padStart(2,'0')}`;
+        const done=state.creatine.includes(date);
+        return `<button data-creatine-day="${date}" aria-pressed="${done}"
+          aria-label="${i+1} ${title}"
+          class="${done?'done':''} ${date===now?'today':''}"
+          ${i===0?`style="grid-column-start:${offset+1}"`:''}
+          ${date>now?'disabled':''}>${i+1}</button>`;
+      }).join('')}
+    </div>
+    <p class="muted">${taken} jour${taken>1?'s':''} coché${taken>1?'s':''} ce mois-là.</p>`;
+}
+
+// Redessine seulement le calendrier : un vote en cours de saisie n'est pas effacé.
+function bindCreatine(){
+  const box=$('#creatine-calendar');
+  if(!box)return;
+
+  box.onclick=e=>{
+    const b=e.target.closest('button');
+    if(!b)return;
+
+    let focus;
+    if(b.dataset.creatineDay){
+      const day=b.dataset.creatineDay;
+      state.creatine=state.creatine.includes(day)
+        ?state.creatine.filter(d=>d!==day)
+        :[...state.creatine,day];
+      save();
+      focus=`[data-creatine-day="${day}"]`;
+    } else {
+      const [y,m]=(creatineMonth||today().slice(0,7)).split('-').map(Number);
+      creatineMonth=new Date(y,m-1+Number(b.dataset.creatineMonth),1)
+        .toLocaleDateString('en-CA').slice(0,7);
+      focus=`[data-creatine-month="${b.dataset.creatineMonth}"]`;
+    }
+
+    box.innerHTML=creatineCalendar();
+    box.querySelector(focus)?.focus();
+  };
 }
 
 function nextFridayDate(){
@@ -497,26 +559,18 @@ function pollView(){
         En cas d’égalité, plusieurs créneaux restent possibles.
       </p>`}
     <div class="card">
-      <h3>Rappel de créatine</h3>
-      <p class="muted">
-        Rappel quotidien à l’heure de Paris, même lorsque l’application est fermée,
-        après activation des notifications sur cet appareil.
-      </p>
-      <label class="poll-option">
-        <input type="checkbox" id="creatine-enabled"
-          ${reminderSettings().enabled?'checked':''}>
-        Activer le rappel
-      </label>
-      <label>Heure du rappel
-        <input class="field" type="time" id="creatine-time"
-          value="${safe(reminderSettings().time)}">
-      </label>
+      <h3>Créatine</h3>
+      <p class="muted">Touche un jour pour cocher ta prise, touche-le à nouveau pour l’annuler.</p>
+      <div id="creatine-calendar">${creatineCalendar()}</div>
+    </div>
+    <div class="card">
+      <h3>Notifications du vendredi</h3>
       <label class="poll-option">
         <input type="checkbox" id="friday-push" ${reminderSettings().friday !== false ? 'checked' : ''}>
         Ouverture du sondage et horaire retenu le vendredi à 16 h (Paris)
       </label>
-      <button class="outline full" id="save-creatine">
-        Activer / enregistrer les notifications
+      <button class="outline full" id="save-push">
+        Enregistrer
       </button>
       <button class="outline full spaced" id="disable-push">Désactiver les notifications sur cet appareil</button>
     </div>`;
@@ -531,6 +585,7 @@ const defaultState = {
   session: 'A',
   records: [],
   arm: [],
+  creatine: [],
   draft: {},
   exerciseIndex: {A:0,B:0}
 };
@@ -1660,23 +1715,21 @@ function bind() {
     };
   });
 
-  const cr=$('#save-creatine');
+  bindCreatine();
+
+  const cr=$('#save-push');
 
   if (cr) {
     cr.onclick=async()=>{
       const v={
-        enabled:$('#creatine-enabled').checked,
-        time:$('#creatine-time').value,
+        ...reminderSettings(),
+        enabled:false, // Le rappel de créatine est remplacé par le calendrier.
         friday:$('#friday-push').checked
       };
 
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time)) {
-        return alert('Heure incorrecte');
-      }
-
       cr.disabled=true;
       try {
-        if (v.enabled || v.friday) await savePush(api,state.group,v);
+        if (v.friday) await savePush(api,state.group,v);
         else await disablePush(api);
         localStorage.setItem(reminderKey,JSON.stringify(v));
         alert('Préférences enregistrées sur le serveur pour cet appareil.');
@@ -2062,7 +2115,14 @@ if (cloud && state.group && state.group !== 'local') {
 
   // Uniquement si les notifications ont été activées sur cet appareil.
   if (localStorage.getItem(reminderKey)) {
-    refreshPush(api,state.group,reminderSettings())
+    // Coupe aussi, côté serveur, l'ancien rappel de créatine remplacé par le calendrier.
+    const old=reminderSettings();
+    const settings={...old,enabled:false};
+    const update=settings.friday ? refreshPush(api,state.group,settings)
+      : old.enabled ? disablePush(api)
+      : Promise.resolve();
+    update
+      .then(()=>localStorage.setItem(reminderKey,JSON.stringify(settings)))
       .catch(e=>console.warn('Notifications : resynchronisation impossible',e));
   }
 }
