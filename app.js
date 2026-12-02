@@ -349,7 +349,7 @@ function programsView(){
     <button id="new-program" class="primary full">+ Créer mon programme</button>`;
 }
 
-// V4 — sondage du vendredi et calendrier personnel de créatine.
+// V4 — sondage du vendredi, calendrier et rappel personnels de créatine.
 
 let fridayPoll=null, fridayVotes=[];
 const pollTimes=['18:00','18:30','19:00','19:30'];
@@ -564,7 +564,19 @@ function pollView(){
       <div id="creatine-calendar">${creatineCalendar()}</div>
     </div>
     <div class="card">
-      <h3>Notifications du vendredi</h3>
+      <h3>Notifications</h3>
+      <p class="muted">
+        Reçues sur cet appareil, même lorsque l’application est fermée.
+      </p>
+      <label class="poll-option">
+        <input type="checkbox" id="creatine-enabled"
+          ${reminderSettings().enabled?'checked':''}>
+        Rappel quotidien de créatine
+      </label>
+      <label>Heure du rappel (Paris)
+        <input class="field" type="time" id="creatine-time"
+          value="${safe(reminderSettings().time)}">
+      </label>
       <label class="poll-option">
         <input type="checkbox" id="friday-push" ${reminderSettings().friday !== false ? 'checked' : ''}>
         Ouverture du sondage et horaire retenu le vendredi à 16 h (Paris)
@@ -1722,14 +1734,18 @@ function bind() {
   if (cr) {
     cr.onclick=async()=>{
       const v={
-        ...reminderSettings(),
-        enabled:false, // Le rappel de créatine est remplacé par le calendrier.
+        enabled:$('#creatine-enabled').checked,
+        time:$('#creatine-time').value,
         friday:$('#friday-push').checked
       };
 
+      if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v.time)) {
+        return alert('Heure incorrecte');
+      }
+
       cr.disabled=true;
       try {
-        if (v.friday) await savePush(api,state.group,v);
+        if (v.enabled || v.friday) await savePush(api,state.group,v);
         else await disablePush(api);
         localStorage.setItem(reminderKey,JSON.stringify(v));
         alert('Préférences enregistrées sur le serveur pour cet appareil.');
@@ -2115,14 +2131,7 @@ if (cloud && state.group && state.group !== 'local') {
 
   // Uniquement si les notifications ont été activées sur cet appareil.
   if (localStorage.getItem(reminderKey)) {
-    // Coupe aussi, côté serveur, l'ancien rappel de créatine remplacé par le calendrier.
-    const old=reminderSettings();
-    const settings={...old,enabled:false};
-    const update=settings.friday ? refreshPush(api,state.group,settings)
-      : old.enabled ? disablePush(api)
-      : Promise.resolve();
-    update
-      .then(()=>localStorage.setItem(reminderKey,JSON.stringify(settings)))
+    refreshPush(api,state.group,reminderSettings())
       .catch(e=>console.warn('Notifications : resynchronisation impossible',e));
   }
 }

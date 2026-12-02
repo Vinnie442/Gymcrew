@@ -1,5 +1,5 @@
-const CACHE = 'gymcrew-v20';
-const ASSETS = ['./', './index.html', './style.css?v=18', './app.js?v=20', './manifest.webmanifest', './icon.svg', './config.js', './push.js', './push-config.js'];
+const CACHE = 'gymcrew-v21';
+const ASSETS = ['./', './index.html', './style.css?v=18', './app.js?v=21', './manifest.webmanifest', './icon.svg', './config.js', './push.js', './push-config.js'];
 // skipWaiting : la nouvelle version (avec la réception des notifications) remplace
 // l'ancienne immédiatement, sans attendre la fermeture complète de l'application.
 self.addEventListener('install', event => {
